@@ -7,6 +7,9 @@ export const config = {
     baseUrl: process.env['JIRA_BASE_URL'] ?? '',
     email: process.env['JIRA_EMAIL'] ?? '',
     apiToken: process.env['JIRA_API_TOKEN'] ?? '',
+    // Story Points field ID - default is Jira's standard "customfield_10016"
+    // This may vary by instance. Check your Jira instance's field configuration.
+    storyPointsFieldId: process.env['JIRA_STORY_POINTS_FIELD_ID'] ?? 'customfield_10016',
   },
 };
 

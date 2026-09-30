@@ -1,63 +1,141 @@
+import axios, { AxiosInstance } from 'axios';
+import { config } from '../config.js';
 import { JiraProject, JiraSprint, JiraIssue } from '../types/index.js';
 
-const MOCK_PROJECTS: JiraProject[] = [
-  { id: '1', key: 'SHOP', name: 'Shop Platform', avatarUrl: '' },
-  { id: '2', key: 'MOB', name: 'Mobile App', avatarUrl: '' },
-];
-
-const MOCK_BOARDS: Record<string, { id: number; name: string }[]> = {
-  SHOP: [{ id: 10, name: 'Shop Board' }],
-  MOB:  [{ id: 20, name: 'Mobile Board' }],
-};
-
-const MOCK_SPRINTS: Record<number, JiraSprint[]> = {
-  10: [
-    { id: 101, name: 'Sprint 12', state: 'active', startDate: '2026-03-24', endDate: '2026-04-07' },
-    { id: 102, name: 'Sprint 13', state: 'future' },
-  ],
-  20: [
-    { id: 201, name: 'Sprint 5', state: 'active', startDate: '2026-03-24', endDate: '2026-04-07' },
-  ],
-};
-
-const MOCK_ISSUES: Record<number, JiraIssue[]> = {
-  101: [
-    { id: '1001', key: 'SHOP-42', summary: 'Add product search with filters', description: 'Users should be able to filter by category, price range and rating.', issueType: 'Story', currentEstimate: null, priority: 'High', assignee: 'Alice', url: '#' },
-    { id: '1002', key: 'SHOP-43', summary: 'Fix checkout crash on mobile Safari', description: 'Reproducible when applying a promo code while on a slow connection.', issueType: 'Bug', currentEstimate: '4h', priority: 'Critical', assignee: 'Bob', url: '#' },
-    { id: '1003', key: 'SHOP-44', summary: 'Migrate product images to CDN', description: null, issueType: 'Task', currentEstimate: '8h', priority: 'Medium', assignee: null, url: '#' },
-    { id: '1004', key: 'SHOP-45', summary: 'Implement wishlist feature', description: 'Allow users to save products to a wishlist across devices.', issueType: 'Story', currentEstimate: null, priority: 'Medium', assignee: 'Alice', url: '#' },
-    { id: '1005', key: 'SHOP-46', summary: 'Update payment gateway SDK to v3', description: null, issueType: 'Task', currentEstimate: '2h', priority: 'High', assignee: 'Carol', url: '#' },
-  ],
-  102: [
-    { id: '1010', key: 'SHOP-50', summary: 'Redesign homepage hero section', description: null, issueType: 'Story', currentEstimate: null, priority: 'Medium', assignee: null, url: '#' },
-    { id: '1011', key: 'SHOP-51', summary: 'Add A/B test framework', description: null, issueType: 'Task', currentEstimate: null, priority: 'Low', assignee: null, url: '#' },
-  ],
-  201: [
-    { id: '2001', key: 'MOB-18', summary: 'Push notifications for order status', description: 'Send notifications on order confirmed, shipped and delivered events.', issueType: 'Story', currentEstimate: null, priority: 'High', assignee: 'Dave', url: '#' },
-    { id: '2002', key: 'MOB-19', summary: 'Offline mode for browsing', description: null, issueType: 'Story', currentEstimate: null, priority: 'Medium', assignee: null, url: '#' },
-    { id: '2003', key: 'MOB-20', summary: 'Fix ANR on Android 12 during login', description: null, issueType: 'Bug', currentEstimate: '8h', priority: 'Critical', assignee: 'Eve', url: '#' },
-  ],
-};
-
 class JiraService {
+  private client: AxiosInstance;
+  private baseUrl: string;
+  private storyPointsFieldId: string;
+
+  constructor() {
+    this.baseUrl = config.jira.baseUrl;
+    this.storyPointsFieldId = config.jira.storyPointsFieldId;
+    
+    const auth = Buffer.from(`${config.jira.email}:${config.jira.apiToken}`).toString('base64');
+
+    this.client = axios.create({
+      baseURL: `${this.baseUrl}/rest/api/3`,
+      headers: {
+        'Authorization': `Basic ${auth}`,
+        'Content-Type': 'application/json',
+      },
+    });
+
+    console.log('[Jira] Service initialized with base URL:', this.baseUrl);
+  }
+
   async getProjects(): Promise<JiraProject[]> {
-    return MOCK_PROJECTS;
+    try {
+      console.log('[Jira] Fetching projects...');
+      const response = await this.client.get('/projects', {
+        params: { expand: 'lead', maxResults: 100 },
+      });
+
+      const projects = response.data.values.map((project: any) => ({
+        id: project.id,
+        key: project.key,
+        name: project.name,
+        avatarUrl: project.avatarUrls?.['48x48'] || '',
+      }));
+
+      console.log(`[Jira] Retrieved ${projects.length} projects`);
+      return projects;
+    } catch (error: any) {
+      console.error('[Jira] Error fetching projects:', error.response?.data || error.message);
+      throw new Error(`Failed to fetch projects: ${error.response?.data?.errorMessages?.[0] || error.message}`);
+    }
   }
 
   async getBoards(projectKey: string): Promise<{ id: number; name: string }[]> {
-    return MOCK_BOARDS[projectKey] ?? [];
+    try {
+      console.log(`[Jira] Fetching boards for project: ${projectKey}`);
+      const response = await this.client.get('/boards', {
+        params: { projectKeyOrId: projectKey, maxResults: 100 },
+      });
+
+      const boards = response.data.values.map((board: any) => ({
+        id: board.id,
+        name: board.name,
+      }));
+
+      console.log(`[Jira] Retrieved ${boards.length} boards for project ${projectKey}`);
+      return boards;
+    } catch (error: any) {
+      console.error(`[Jira] Error fetching boards for project ${projectKey}:`, error.response?.data || error.message);
+      throw new Error(`Failed to fetch boards for project ${projectKey}: ${error.response?.data?.errorMessages?.[0] || error.message}`);
+    }
   }
 
   async getSprints(boardId: number): Promise<JiraSprint[]> {
-    return MOCK_SPRINTS[boardId] ?? [];
+    try {
+      console.log(`[Jira] Fetching sprints for board: ${boardId}`);
+      const response = await this.client.get(`/boards/${boardId}/sprints`, {
+        params: { maxResults: 100 },
+      });
+
+      const sprints = response.data.values.map((sprint: any) => ({
+        id: sprint.id,
+        name: sprint.name,
+        state: sprint.state,
+        startDate: sprint.startDate || undefined,
+        endDate: sprint.endDate || undefined,
+      }));
+
+      console.log(`[Jira] Retrieved ${sprints.length} sprints for board ${boardId}`);
+      return sprints;
+    } catch (error: any) {
+      console.error(`[Jira] Error fetching sprints for board ${boardId}:`, error.response?.data || error.message);
+      throw new Error(`Failed to fetch sprints for board ${boardId}: ${error.response?.data?.errorMessages?.[0] || error.message}`);
+    }
   }
 
   async getIssues(sprintId: number): Promise<JiraIssue[]> {
-    return MOCK_ISSUES[sprintId] ?? [];
+    try {
+      console.log(`[Jira] Fetching issues for sprint: ${sprintId}`);
+      const response = await this.client.get('/search', {
+        params: {
+          jql: `sprint = ${sprintId} AND type != Sub-task`,
+          maxResults: 100,
+          fields: `summary,description,issuetype,priority,assignee,${this.storyPointsFieldId},key,url`,
+        },
+      });
+
+      const issues = response.data.issues.map((issue: any) => ({
+        id: issue.id,
+        key: issue.key,
+        summary: issue.fields.summary,
+        description: issue.fields.description || null,
+        issueType: issue.fields.issuetype.name,
+        currentEstimate: issue.fields[this.storyPointsFieldId] || null,
+        priority: issue.fields.priority?.name || 'Unknown',
+        assignee: issue.fields.assignee?.displayName || null,
+        url: issue.self,
+      }));
+
+      console.log(`[Jira] Retrieved ${issues.length} issues for sprint ${sprintId}`);
+      return issues;
+    } catch (error: any) {
+      console.error(`[Jira] Error fetching issues for sprint ${sprintId}:`, error.response?.data || error.message);
+      throw new Error(`Failed to fetch issues for sprint ${sprintId}: ${error.response?.data?.errorMessages?.[0] || error.message}`);
+    }
   }
 
-  async saveEstimate(issueKey: string, hours: number): Promise<void> {
-    console.log(`[mock] saveEstimate ${issueKey} = ${hours}h`);
+  async saveEstimate(issueKey: string, estimate: number): Promise<void> {
+    try {
+      console.log(`[Jira] Saving estimate for ${issueKey}: ${estimate} story points`);
+      
+      // Save estimate to custom field (Story Points field)
+      await this.client.put(`/issues/${issueKey}`, {
+        fields: {
+          [this.storyPointsFieldId]: estimate,
+        },
+      });
+      
+      console.log(`[Jira] Successfully saved estimate for ${issueKey}`);
+    } catch (error: any) {
+      console.error(`[Jira] Error saving estimate for ${issueKey}:`, error.response?.data || error.message);
+      throw new Error(`Failed to save estimate for ${issueKey}: ${error.response?.data?.errorMessages?.[0] || error.message}`);
+    }
   }
 }
 
