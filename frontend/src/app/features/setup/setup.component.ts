@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { JiraService } from '../../core/services/jira.service';
+import { AuthService } from '../../core/services/auth.service';
 import { v4 as uuidv4 } from 'uuid';
 
 @Component({
@@ -15,6 +16,7 @@ import { v4 as uuidv4 } from 'uuid';
 export class SetupComponent implements OnInit {
   private jira = inject(JiraService);
   private router = inject(Router);
+  protected auth = inject(AuthService);
 
   readonly projects = this.jira.projects;
   readonly boards = this.jira.boards;
@@ -81,6 +83,10 @@ export class SetupComponent implements OnInit {
     } finally {
       this.creating.set(false);
     }
+  }
+
+  logout() {
+    this.auth.logout();
   }
 
   private getOrCreateUserId(): string {

@@ -1,6 +1,15 @@
 <div class="setup-page">
-  <div class="setup-card">
+  <div class="header">
     <h1 class="title">Planning Poker</h1>
+    <div class="user-info">
+      @if (auth.currentUser()) {
+        <span>{{ auth.currentUser()?.email }}</span>
+        <button class="btn btn--text" (click)="logout()">Logout</button>
+      }
+    </div>
+  </div>
+
+  <div class="setup-card">
     <p class="subtitle">Set up a new sprint planning session</p>
 
     @if (error()) {
