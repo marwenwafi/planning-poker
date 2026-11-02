@@ -6,9 +6,17 @@ import { AuthService } from '../services/auth.service';
 export class AuthGuardService {
   constructor(private auth: AuthService, private router: Router) {}
 
-  canActivate(): boolean {
+  async canActivate(): Promise<boolean> {
     if (this.auth.isAuthenticated()) {
       return true;
+    }
+
+    const token = this.auth.getToken();
+    if (token) {
+      const valid = await this.auth.validateToken(token);
+      if (valid) {
+        return true;
+      }
     }
 
     // Not authenticated, redirect to login
@@ -29,10 +37,22 @@ export const authGuard: CanActivateFn = (_route, state) => {
     return true;
   }
 
-  router.navigate(['/login'], {
+  const token = auth.getToken();
+  if (token) {
+    return auth.validateToken(token).then(valid => {
+      if (valid) {
+        return true;
+      }
+
+      return router.createUrlTree(['/login'], {
+        queryParams: { returnUrl: state.url },
+      });
+    });
+  }
+
+  return router.createUrlTree(['/login'], {
     queryParams: { returnUrl: state.url },
   });
-  return false;
 };
 
 // Export the service as AuthGuard for compatibility
