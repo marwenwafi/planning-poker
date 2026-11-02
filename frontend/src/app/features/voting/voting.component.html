@@ -58,11 +58,56 @@
               @for (v of CARD_VALUES; track v) {
                 <button
                   class="estimate-btn"
-                  [class.selected]="suggestedEstimate === v"
-                  (click)="confirmAndNext(v)"
+                  [class.selected]="originalEstimate() === v && remainingEstimate() === v"
+                  (click)="originalEstimate.set(v); remainingEstimate.set(v)"
                 >{{ v }}h</button>
               }
             </div>
+            <div class="custom-estimate">
+              <label for="originalEstimate">Original Estimate:</label>
+              <input
+                id="originalEstimate"
+                type="number"
+                min="0"
+                step="0.5"
+                [value]="originalEstimate() ?? ''"
+                (input)="originalEstimate.set($any($event.target).valueAsNumber)"
+              />
+              <span class="unit">h</span>
+            </div>
+            <div class="custom-estimate">
+              <label for="remainingEstimate">Remaining Estimate:</label>
+              <input
+                id="remainingEstimate"
+                type="number"
+                min="0"
+                step="0.5"
+                [value]="remainingEstimate() ?? ''"
+                (input)="remainingEstimate.set($any($event.target).valueAsNumber)"
+              />
+              <span class="unit">h</span>
+            </div>
+            <div class="assignee-picker">
+              <label for="assignee">Assignee:</label>
+              <select
+                id="assignee"
+                [value]="selectedAssignee()"
+                (change)="selectedAssignee.set($any($event.target).value)"
+              >
+                <option value="">Unassigned</option>
+                @for (dev of developers(); track dev.name) {
+                  <option [value]="dev.name">{{ dev.displayName }}</option>
+                }
+              </select>
+            </div>
+            <button
+              class="btn btn--primary"
+              [disabled]="originalEstimate() === null || originalEstimate()! < 0 || remainingEstimate() === null || remainingEstimate()! < 0 || savingEstimate()"
+              (click)="confirmCustom()"
+            >{{ savingEstimate() ? 'Saving…' : 'Confirm & Next' }}</button>
+            @if (saveError()) {
+              <p class="save-error">{{ saveError() }}</p>
+            }
             <button class="btn btn--outline" (click)="revote()">Revote</button>
           </div>
         } @else {
@@ -105,4 +150,12 @@
       <p>Connecting to session…</p>
     </div>
   }
+
+  <footer class="invite-bar">
+    <span class="invite-label">Invite:</span>
+    <input class="invite-input" [value]="shareUrl()" readonly />
+    <button class="btn btn--outline" (click)="copyLink()">
+      {{ copied() ? 'Copied!' : 'Copy link' }}
+    </button>
+  </footer>
 </div>

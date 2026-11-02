@@ -5,8 +5,8 @@ import { firstValueFrom } from 'rxjs';
 import { environment } from '../../../environments/environment';
 
 export interface LoginRequest {
-  email: string;
-  apiToken: string;
+  username: string;
+  password: string;
 }
 
 export interface LoginResponse {
@@ -28,38 +28,76 @@ export class AuthService {
   readonly currentUser = signal<{ email: string } | null>(null);
   readonly loading = signal(false);
   readonly error = signal<string | null>(null);
+  readonly authType = signal<'basic' | 'pat'>('basic');
 
   private tokenKey = 'planning-poker-token';
   private base = environment.apiUrl + '/auth';
 
-  constructor(private http: HttpClient, private router: Router) {
-    // Check if user is already logged in
-    this.restoreSession();
+  constructor(private http: HttpClient, private router: Router) {}
+
+  /**
+   * Fetch the backend auth scheme so the login form can adapt.
+   */
+  async loadAuthConfig(): Promise<void> {
+    try {
+      const cfg = await firstValueFrom(
+        this.http.get<{ authType: 'basic' | 'pat' }>(`${this.base}/config`)
+      );
+      this.authType.set(cfg.authType);
+    } catch {
+      // Fall back to basic auth if the config endpoint is unavailable
+      this.authType.set('basic');
+    }
   }
 
   /**
    * Restore session from stored token
    */
-  private restoreSession(): void {
+  restoreSession(): void {
     const token = this.getToken();
     if (token) {
-      this.validateToken(token).catch(() => this.logout());
+      this.validateToken(token)
+        .then(valid => {
+          if (!valid) {
+            this.logout();
+          }
+        })
+        .catch(() => this.logout());
     }
   }
 
   /**
-   * Login with Jira credentials
+   * Login with Jira credentials (Basic auth: email + API token).
    */
-  async login(email: string, apiToken: string): Promise<void> {
+  async login(email: string, apiToken: string, redirectTo?: string): Promise<void> {
+    // Keep `email/apiToken` parameter names for compatibility with callers,
+    // but send username/password payload for self-hosted Jira basic auth.
+    await this.submitLogin({ username: email, password: apiToken }, redirectTo);
+  }
+
+  /**
+   * Login with a Jira Personal Access Token (Server / Data Center).
+   */
+  async loginWithPat(personalAccessToken: string, redirectTo?: string): Promise<void> {
+    await this.submitLogin({ personalAccessToken }, redirectTo);
+  }
+
+  private async submitLogin(
+    payload: {
+      email?: string;
+      apiToken?: string;
+      username?: string;
+      password?: string;
+      personalAccessToken?: string;
+    },
+    redirectTo?: string
+  ): Promise<void> {
     this.loading.set(true);
     this.error.set(null);
 
     try {
       const response = await firstValueFrom(
-        this.http.post<LoginResponse>(`${this.base}/login`, {
-          email,
-          apiToken,
-        })
+        this.http.post<LoginResponse>(`${this.base}/login`, payload)
       );
 
       // Store token
@@ -68,9 +106,14 @@ export class AuthService {
       this.isAuthenticated.set(true);
 
       console.log(`[Auth] Logged in as ${response.user.email}`);
-      this.router.navigate(['/setup']);
+      const target = redirectTo && redirectTo.startsWith('/') ? redirectTo : '/setup';
+      await this.router.navigateByUrl(target);
     } catch (e: any) {
-      const message = e?.error?.message || 'Login failed. Check your credentials.';
+      const message =
+        (typeof e?.error === 'string' ? e.error : undefined) ||
+        e?.error?.message ||
+        e?.message ||
+        'Login failed. Check your credentials.';
       this.error.set(message);
       console.error('[Auth] Login error:', message);
     } finally {

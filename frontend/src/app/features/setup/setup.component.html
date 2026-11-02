@@ -25,22 +25,13 @@
           [(ngModel)]="displayName"
           placeholder="e.g. Alice"
           autocomplete="off"
+          readonly
         />
       </div>
 
       <div class="field">
         <label for="project">Jira project</label>
-        <select
-          id="project"
-          [ngModel]="selectedProjectKey"
-          (ngModelChange)="onProjectChange($event)"
-          [disabled]="loading()"
-        >
-          <option value="">— select project —</option>
-          @for (p of projects(); track p.id) {
-            <option [value]="p.key">{{ p.name }} ({{ p.key }})</option>
-          }
-        </select>
+        <input id="project" type="text" [value]="projectKey" disabled />
       </div>
 
       @if (boards().length > 0) {

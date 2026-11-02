@@ -59,8 +59,19 @@ export class JiraService {
     }
   }
 
-  async saveEstimate(issueKey: string, hours: number): Promise<void> {
-    await firstValueFrom(this.http.put(`${this.base}/estimate`, { issueKey, hours }));
+  async saveEstimate(
+    issueKey: string,
+    payload: { originalEstimate: number; remainingEstimate: number; assignee?: string }
+  ): Promise<void> {
+    await firstValueFrom(this.http.put(`${this.base}/estimate`, { issueKey, ...payload }));
+  }
+
+  async getDevelopers(projectKey: string): Promise<{ name: string; displayName: string }[]> {
+    return firstValueFrom(
+      this.http.get<{ name: string; displayName: string }[]>(`${this.base}/developers`, {
+        params: { projectKey },
+      })
+    );
   }
 
   async createSession(payload: {

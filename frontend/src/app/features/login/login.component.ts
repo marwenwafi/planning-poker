@@ -1,6 +1,7 @@
-import { Component, inject } from '@angular/core';
+import { Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { ActivatedRoute } from '@angular/router';
 import { AuthService } from '../../core/services/auth.service';
 
 @Component({
@@ -13,33 +14,34 @@ import { AuthService } from '../../core/services/auth.service';
         <h1>Planning Poker</h1>
         <p class="subtitle">Login with your Jira credentials</p>
 
-        <form (ngSubmit)="onLogin()" [formGroup]="null">
+        <!-- Basic auth: username/email + password/token -->
+        <form *ngIf="auth.authType() === 'basic'" (ngSubmit)="onLogin()">
           <div class="form-group">
-            <label for="email">Email:</label>
+            <label for="email">Username or Email:</label>
             <input
               id="email"
-              type="email"
+              type="text"
               [(ngModel)]="email"
               [name]="'email'"
-              placeholder="your-email@company.com"
+              placeholder="your.username or your-email@company.com"
               [disabled]="auth.loading()"
               required
             />
           </div>
 
           <div class="form-group">
-            <label for="apiToken">API Token:</label>
+            <label for="apiToken">Password or API Token:</label>
             <input
               id="apiToken"
               type="password"
               [(ngModel)]="apiToken"
               [name]="'apiToken'"
-              placeholder="Your Jira API token"
+              placeholder="Your Jira password or API token"
               [disabled]="auth.loading()"
               required
             />
             <small>
-              Get your token at:
+              You can use your Jira password, or API token where supported:
               <a href="https://id.atlassian.com/manage-profile/security/api-tokens" target="_blank">
                 Atlassian API Tokens
               </a>
@@ -55,6 +57,33 @@ import { AuthService } from '../../core/services/auth.service';
           </button>
         </form>
 
+        <!-- PAT auth: single personal access token -->
+        <form *ngIf="auth.authType() === 'pat'" (ngSubmit)="onLogin()">
+          <div class="form-group">
+            <label for="pat">Personal Access Token:</label>
+            <input
+              id="pat"
+              type="password"
+              [(ngModel)]="personalAccessToken"
+              [name]="'pat'"
+              placeholder="Your Jira personal access token"
+              [disabled]="auth.loading()"
+              required
+            />
+            <small>
+              Create one in Jira: Profile → Personal Access Tokens.
+            </small>
+          </div>
+
+          <button
+            type="submit"
+            [disabled]="!personalAccessToken || auth.loading()"
+            class="btn-login"
+          >
+            {{ auth.loading() ? 'Logging in...' : 'Login' }}
+          </button>
+        </form>
+
         <div *ngIf="auth.error()" class="error-message">
           <strong>Error:</strong> {{ auth.error() }}
         </div>
@@ -62,7 +91,8 @@ import { AuthService } from '../../core/services/auth.service';
         <div class="info-box">
           <h3>How it works:</h3>
           <ol>
-            <li>Enter your email and Jira API token</li>
+            <li *ngIf="auth.authType() === 'basic'">Enter your Jira username/email and password/token</li>
+            <li *ngIf="auth.authType() === 'pat'">Enter your Jira personal access token</li>
             <li>Your credentials are validated against Jira</li>
             <li>You'll receive a secure authentication token</li>
             <li>Select a sprint and start estimating!</li>
@@ -211,17 +241,37 @@ import { AuthService } from '../../core/services/auth.service';
     }
   `],
 })
-export class LoginComponent {
+export class LoginComponent implements OnInit {
   auth = inject(AuthService);
+  private route = inject(ActivatedRoute);
 
   email = '';
   apiToken = '';
+  personalAccessToken = '';
+  private redirectTo = '/setup';
+
+  ngOnInit(): void {
+    // Discover which auth scheme the backend expects (basic vs pat).
+    this.auth.loadAuthConfig();
+    const requestedUrl = this.route.snapshot.queryParamMap.get('returnUrl');
+    if (requestedUrl && requestedUrl.startsWith('/')) {
+      this.redirectTo = requestedUrl;
+    }
+  }
 
   async onLogin(): Promise<void> {
+    if (this.auth.authType() === 'pat') {
+      if (!this.personalAccessToken) {
+        return;
+      }
+      await this.auth.loginWithPat(this.personalAccessToken, this.redirectTo);
+      return;
+    }
+
     if (!this.email || !this.apiToken) {
       return;
     }
 
-    await this.auth.login(this.email, this.apiToken);
+    await this.auth.login(this.email, this.apiToken, this.redirectTo);
   }
 }

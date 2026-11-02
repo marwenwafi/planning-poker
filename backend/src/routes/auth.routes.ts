@@ -1,16 +1,72 @@
 import { Router, Request, Response } from 'express';
 import { authService } from '../services/auth.service.js';
+import { config, setRuntimeJiraBasicCredentials } from '../config.js';
 
 export const authRouter = Router();
 
+/**
+ * Expose the configured auth scheme so the frontend can render the correct
+ * login form (email + token for basic, single PAT field for pat).
+ */
+authRouter.get('/config', (_req: Request, res: Response) => {
+  res.json({ authType: config.jira.authType });
+});
+
 authRouter.post('/login', async (req: Request, res: Response) => {
-  const { email, apiToken } = req.body as { email: string; apiToken: string };
+  // Personal Access Token flow (Jira Server / Data Center).
+  if (config.jira.authType === 'pat') {
+    const { personalAccessToken } = req.body as { personalAccessToken?: string };
+
+    if (!personalAccessToken) {
+      res.status(400).json({
+        error: 'Missing token',
+        message: 'A personal access token is required',
+      });
+      return;
+    }
+
+    try {
+      console.log('[Auth] Login attempt with personal access token');
+      const user = await authService.validatePersonalAccessToken(personalAccessToken);
+
+      if (!user) {
+        res.status(401).json({
+          error: 'Invalid token',
+          message: 'The personal access token is invalid or expired',
+        });
+        return;
+      }
+
+      const token = authService.generateToken(user.email);
+      console.log(`[Auth] Login successful for ${user.email}`);
+      res.status(200).json({
+        token,
+        user: { email: user.email },
+        expiresIn: '7d',
+        message: 'Login successful',
+      });
+    } catch (err: any) {
+      console.error('[Auth] Login error:', err.message);
+      res.status(500).json({ error: 'Authentication failed', message: err.message });
+    }
+    return;
+  }
+
+  // Basic auth flow (username/email + password or API token).
+  const body = req.body as {
+    email?: string;
+    apiToken?: string;
+    username?: string;
+    password?: string;
+  };
+  const email = body.email ?? body.username;
+  const apiToken = body.apiToken ?? body.password;
 
   // Validate input
   if (!email || !apiToken) {
     res.status(400).json({ 
       error: 'Missing credentials',
-      message: 'Both email and apiToken are required'
+        message: 'Both username/email and password/token are required'
     });
     return;
   }
@@ -25,13 +81,16 @@ authRouter.post('/login', async (req: Request, res: Response) => {
       console.log(`[Auth] Invalid credentials for ${email}`);
       res.status(401).json({ 
         error: 'Invalid credentials',
-        message: 'Email or API token is incorrect'
+        message: 'Username/email or password/token is incorrect'
       });
       return;
     }
 
     // Generate JWT token
     const token = authService.generateToken(email);
+
+    // In basic mode, use these credentials for subsequent Jira API calls.
+    setRuntimeJiraBasicCredentials(email, apiToken);
     
     console.log(`[Auth] Login successful for ${email}`);
     res.status(200).json({ 

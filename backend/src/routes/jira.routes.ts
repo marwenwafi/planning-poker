@@ -62,16 +62,36 @@ jiraRouter.get('/issues', async (req: Request, res: Response) => {
 });
 
 jiraRouter.put('/estimate', async (req: Request, res: Response) => {
-  const { issueKey, hours } = req.body as { issueKey: string; hours: number };
-  if (!issueKey || hours == null) { 
-    res.status(400).json({ error: 'issueKey and hours (story points) required in request body' }); 
-    return; 
+  const { issueKey, originalEstimate, remainingEstimate, assignee } = req.body as {
+    issueKey: string;
+    originalEstimate?: number;
+    remainingEstimate?: number;
+    assignee?: string;
+  };
+  if (!issueKey || (originalEstimate == null && remainingEstimate == null)) {
+    res.status(400).json({ error: 'issueKey and at least one of originalEstimate/remainingEstimate required' });
+    return;
   }
   try {
-    await jiraService.saveEstimate(issueKey, hours);
+    await jiraService.saveEstimate(issueKey, { originalEstimate, remainingEstimate, assignee });
     res.json({ ok: true, message: `Estimate saved for ${issueKey}` });
   } catch (err: any) {
     console.error(`[Jira] Save estimate error for ${issueKey}:`, err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+jiraRouter.get('/developers', async (req: Request, res: Response) => {
+  const projectKey = req.query['projectKey'] as string;
+  if (!projectKey) {
+    res.status(400).json({ error: 'projectKey query parameter required' });
+    return;
+  }
+  try {
+    const developers = await jiraService.getDevelopers(projectKey);
+    res.json(developers);
+  } catch (err: any) {
+    console.error(`[Jira] Get developers error for ${projectKey}:`, err.message);
     res.status(500).json({ error: err.message });
   }
 });

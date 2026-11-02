@@ -21,7 +21,7 @@ export class AuthGuardService {
  * Functional route guard for protecting routes
  * Usage: canActivate: [authGuard]
  */
-export const authGuard: CanActivateFn = () => {
+export const authGuard: CanActivateFn = (_route, state) => {
   const auth = inject(AuthService);
   const router = inject(Router);
 
@@ -29,7 +29,9 @@ export const authGuard: CanActivateFn = () => {
     return true;
   }
 
-  router.navigate(['/login']);
+  router.navigate(['/login'], {
+    queryParams: { returnUrl: state.url },
+  });
   return false;
 };
 

@@ -1,9 +1,10 @@
-import { Component, OnInit, signal, computed, inject } from '@angular/core';
+import { Component, OnInit, signal, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { JiraService } from '../../core/services/jira.service';
 import { AuthService } from '../../core/services/auth.service';
+import { environment } from '../../../environments/environment';
 import { v4 as uuidv4 } from 'uuid';
 
 @Component({
@@ -24,30 +25,34 @@ export class SetupComponent implements OnInit {
   readonly loading = this.jira.loading;
   readonly error = this.jira.error;
 
+  // This deployment targets a single Jira project.
+  readonly projectKey = environment.jiraProjectKey;
+
   displayName = '';
-  selectedProjectKey = '';
+  selectedProjectKey = environment.jiraProjectKey;
   selectedBoardId: number | null = null;
   selectedSprintId: number | null = null;
   selectedSprintName = '';
   creating = signal(false);
 
-  readonly canStart = computed(() =>
-    this.displayName.trim().length > 0 &&
-    this.selectedSprintId !== null &&
-    !this.creating()
-  );
-
-  async ngOnInit() {
-    await this.jira.loadProjects();
+  canStart(): boolean {
+    return (
+      this.displayName.trim().length > 0 &&
+      this.selectedSprintId !== null &&
+      !this.creating()
+    );
   }
 
-  async onProjectChange(key: string) {
-    this.selectedProjectKey = key;
-    this.selectedBoardId = null;
-    this.selectedSprintId = null;
-    this.jira.boards.set([]);
-    this.jira.sprints.set([]);
-    if (key) await this.jira.loadBoards(key);
+  async ngOnInit() {
+    // Default the display name from authenticated identity:
+    // - email local-part if identity looks like an email
+    // - otherwise the full username
+    const identity = this.auth.currentUser()?.email?.trim() ?? '';
+    if (identity) {
+      this.displayName = identity.includes('@') ? identity.split('@')[0] : identity;
+    }
+    // Load boards for the fixed project directly — no project selection needed.
+    await this.jira.loadBoards(this.projectKey);
   }
 
   async onBoardChange(boardId: string) {

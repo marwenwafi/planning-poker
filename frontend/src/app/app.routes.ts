@@ -15,6 +15,12 @@ export const routes: Routes = [
       import('./features/setup/setup.component').then(m => m.SetupComponent),
   },
   {
+    path: 'session/:id/join',
+    canActivate: [authGuard],
+    loadComponent: () =>
+      import('./features/join/join.component').then(m => m.JoinComponent),
+  },
+  {
     path: 'session/:id/lobby',
     canActivate: [authGuard],
     loadComponent: () =>

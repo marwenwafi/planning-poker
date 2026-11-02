@@ -71,8 +71,18 @@ export class SessionService {
     this.socket.on('vote_submitted', ({ userId: uid, hasVoted }: { userId: string; hasVoted: boolean }) => {
       const s = this.session();
       if (!s) return;
+      const round = s.currentRound
+        ? {
+            ...s.currentRound,
+            votedUserIds:
+              hasVoted && !s.currentRound.votedUserIds.includes(uid)
+                ? [...s.currentRound.votedUserIds, uid]
+                : s.currentRound.votedUserIds.filter(id => hasVoted || id !== uid),
+          }
+        : s.currentRound;
       this.session.set({
         ...s,
+        currentRound: round,
         participants: s.participants.map(p =>
           p.userId === uid ? { ...p, hasVoted } : p
         ),
@@ -136,7 +146,7 @@ export class SessionService {
     this.socket?.emit('request_revote', { sessionId });
   }
 
-  nextIssue(sessionId: string, finalEstimate: CardValue): void {
+  nextIssue(sessionId: string, finalEstimate: number): void {
     this.socket?.emit('next_issue', { sessionId, finalEstimate });
   }
 

@@ -145,7 +145,7 @@ class SessionStore {
     });
   }
 
-  completeRound(sessionId: string, finalEstimate: import('../types/index.js').CardValue): PlanningSession | undefined {
+  completeRound(sessionId: string, finalEstimate: number): PlanningSession | undefined {
     const session = this.sessions.get(sessionId);
     if (!session || !session.currentRound) return undefined;
 

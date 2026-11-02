@@ -54,7 +54,10 @@ export class SummaryComponent implements OnInit {
 
     for (const round of rounds) {
       try {
-        await this.jira.saveEstimate(round.issueKey, round.finalEstimate as number);
+        await this.jira.saveEstimate(round.issueKey, {
+          originalEstimate: round.finalEstimate as number,
+          remainingEstimate: round.finalEstimate as number,
+        });
         this.saveProgress.update(n => n + 1);
       } catch {
         this.saveError.set(`Failed to save estimate for ${round.issueKey}`);

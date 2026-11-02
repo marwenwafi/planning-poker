@@ -1,24 +1,54 @@
 import axios, { AxiosInstance } from 'axios';
-import { config } from '../config.js';
+import https from 'https';
+import { config, buildJiraAuthHeader } from '../config.js';
 import { JiraProject, JiraSprint, JiraIssue } from '../types/index.js';
 
 class JiraService {
+  /** Client for the platform REST API (projects, issues, edits). */
   private client: AxiosInstance;
+  /** Client for the Agile REST API (boards, sprints). */
+  private agileClient: AxiosInstance;
   private baseUrl: string;
   private storyPointsFieldId: string;
 
   constructor() {
     this.baseUrl = config.jira.baseUrl;
     this.storyPointsFieldId = config.jira.storyPointsFieldId;
-    
-    const auth = Buffer.from(`${config.jira.email}:${config.jira.apiToken}`).toString('base64');
 
+    // Self-hosted Jira often uses an internal/self-signed certificate.
+    const httpsAgent = new https.Agent({
+      rejectUnauthorized: !config.jira.allowInsecureTLS,
+    });
+
+    const commonHeaders = {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+    };
+
+    // Jira Server / Data Center exposes the platform API at /rest/api/2.
     this.client = axios.create({
-      baseURL: `${this.baseUrl}/rest/api/3`,
-      headers: {
-        'Authorization': `Basic ${auth}`,
-        'Content-Type': 'application/json',
-      },
+      baseURL: `${this.baseUrl}/rest/api/${config.jira.apiVersion}`,
+      headers: commonHeaders,
+      httpsAgent,
+    });
+
+    // Boards and sprints live under the Agile API, independent of the platform version.
+    this.agileClient = axios.create({
+      baseURL: `${this.baseUrl}/rest/agile/1.0`,
+      headers: commonHeaders,
+      httpsAgent,
+    });
+
+    // Auth header can change at runtime in basic mode after user login.
+    this.client.interceptors.request.use(cfg => {
+      cfg.headers = cfg.headers ?? {};
+      cfg.headers['Authorization'] = buildJiraAuthHeader();
+      return cfg;
+    });
+    this.agileClient.interceptors.request.use(cfg => {
+      cfg.headers = cfg.headers ?? {};
+      cfg.headers['Authorization'] = buildJiraAuthHeader();
+      return cfg;
     });
 
     console.log('[Jira] Service initialized with base URL:', this.baseUrl);
@@ -27,11 +57,12 @@ class JiraService {
   async getProjects(): Promise<JiraProject[]> {
     try {
       console.log('[Jira] Fetching projects...');
-      const response = await this.client.get('/projects', {
-        params: { expand: 'lead', maxResults: 100 },
+      // Jira Server / Data Center v2 returns a plain array from /project.
+      const response = await this.client.get('/project', {
+        params: { expand: 'lead' },
       });
 
-      const projects = response.data.values.map((project: any) => ({
+      const projects = (response.data as any[]).map((project: any) => ({
         id: project.id,
         key: project.key,
         name: project.name,
@@ -49,7 +80,7 @@ class JiraService {
   async getBoards(projectKey: string): Promise<{ id: number; name: string }[]> {
     try {
       console.log(`[Jira] Fetching boards for project: ${projectKey}`);
-      const response = await this.client.get('/boards', {
+      const response = await this.agileClient.get('/board', {
         params: { projectKeyOrId: projectKey, maxResults: 100 },
       });
 
@@ -69,17 +100,36 @@ class JiraService {
   async getSprints(boardId: number): Promise<JiraSprint[]> {
     try {
       console.log(`[Jira] Fetching sprints for board: ${boardId}`);
-      const response = await this.client.get(`/boards/${boardId}/sprints`, {
-        params: { maxResults: 100 },
-      });
 
-      const sprints = response.data.values.map((sprint: any) => ({
-        id: sprint.id,
-        name: sprint.name,
-        state: sprint.state,
-        startDate: sprint.startDate || undefined,
-        endDate: sprint.endDate || undefined,
-      }));
+      // The Agile API caps each page at 50 results, so page through until isLast.
+      const sprints: JiraSprint[] = [];
+      let startAt = 0;
+      const pageSize = 50;
+
+      while (true) {
+        const response = await this.agileClient.get(`/board/${boardId}/sprint`, {
+          params: { startAt, maxResults: pageSize },
+        });
+
+        const values = response.data.values || [];
+        for (const sprint of values) {
+          sprints.push({
+            id: sprint.id,
+            name: sprint.name,
+            state: sprint.state,
+            startDate: sprint.startDate || undefined,
+            endDate: sprint.endDate || undefined,
+          });
+        }
+
+        if (response.data.isLast || values.length === 0) {
+          break;
+        }
+        startAt += values.length;
+      }
+
+      // Sort newest to oldest (sprint ids increase over time).
+      sprints.sort((a: JiraSprint, b: JiraSprint) => b.id - a.id);
 
       console.log(`[Jira] Retrieved ${sprints.length} sprints for board ${boardId}`);
       return sprints;
@@ -106,10 +156,10 @@ class JiraService {
         summary: issue.fields.summary,
         description: issue.fields.description || null,
         issueType: issue.fields.issuetype.name,
-        currentEstimate: issue.fields[this.storyPointsFieldId] || null,
+        currentEstimate: issue.fields[this.storyPointsFieldId] ?? null,
         priority: issue.fields.priority?.name || 'Unknown',
         assignee: issue.fields.assignee?.displayName || null,
-        url: issue.self,
+        url: `${this.baseUrl}/browse/${issue.key}`,
       }));
 
       console.log(`[Jira] Retrieved ${issues.length} issues for sprint ${sprintId}`);
@@ -120,23 +170,98 @@ class JiraService {
     }
   }
 
-  async saveEstimate(issueKey: string, estimate: number): Promise<void> {
+  async saveEstimate(
+    issueKey: string,
+    opts: { originalEstimate?: number; remainingEstimate?: number; assignee?: string }
+  ): Promise<void> {
     try {
-      console.log(`[Jira] Saving estimate for ${issueKey}: ${estimate} story points`);
-      
-      // Save estimate to custom field (Story Points field)
-      await this.client.put(`/issues/${issueKey}`, {
-        fields: {
-          [this.storyPointsFieldId]: estimate,
-        },
-      });
-      
+      const { originalEstimate, remainingEstimate, assignee } = opts;
+      console.log(
+        `[Jira] Saving estimate for ${issueKey}: original=${originalEstimate ?? '-'}h remaining=${remainingEstimate ?? '-'}h` +
+          (assignee ? `, assignee ${assignee}` : '')
+      );
+
+      const fields: Record<string, unknown> = {};
+
+      // Time tracking (Original / Remaining Estimate) expects Jira duration strings.
+      if (originalEstimate != null || remainingEstimate != null) {
+        const timetracking: Record<string, string> = {};
+        if (originalEstimate != null) {
+          timetracking['originalEstimate'] = toJiraDuration(originalEstimate);
+        }
+        if (remainingEstimate != null) {
+          timetracking['remainingEstimate'] = toJiraDuration(remainingEstimate);
+        }
+        fields['timetracking'] = timetracking;
+      }
+
+      // Jira Server / Data Center assigns by username via { name }.
+      if (assignee) {
+        fields['assignee'] = { name: assignee };
+      }
+
+      await this.client.put(`/issue/${issueKey}`, { fields });
+
       console.log(`[Jira] Successfully saved estimate for ${issueKey}`);
     } catch (error: any) {
-      console.error(`[Jira] Error saving estimate for ${issueKey}:`, error.response?.data || error.message);
-      throw new Error(`Failed to save estimate for ${issueKey}: ${error.response?.data?.errorMessages?.[0] || error.message}`);
+      const data = error.response?.data;
+      // Jira reports field-level validation problems in `errors` (object),
+      // and general problems in `errorMessages` (array).
+      const fieldErrors = data?.errors
+        ? Object.entries(data.errors).map(([k, v]) => `${k}: ${v}`).join('; ')
+        : '';
+      const detail =
+        data?.errorMessages?.[0] || fieldErrors || error.message;
+      console.error(`[Jira] Error saving estimate for ${issueKey}:`, JSON.stringify(data) || error.message);
+      throw new Error(`Failed to save estimate for ${issueKey}: ${detail}`);
     }
   }
+
+  /**
+   * Return the users in the project's "Developers" role.
+   */
+  async getDevelopers(projectKey: string): Promise<{ name: string; displayName: string }[]> {
+    try {
+      console.log(`[Jira] Fetching developers for project: ${projectKey}`);
+      const rolesResp = await this.client.get(`/project/${projectKey}/role`);
+      const developersUrl: string | undefined = rolesResp.data['Developers'];
+      if (!developersUrl) {
+        console.warn(`[Jira] No "Developers" role found for project ${projectKey}`);
+        return [];
+      }
+
+      const roleId = developersUrl.split('/').pop();
+      const roleResp = await this.client.get(`/project/${projectKey}/role/${roleId}`);
+      const actors: any[] = roleResp.data.actors ?? [];
+
+      const users = actors
+        .filter(a => a.type === 'atlassian-user-role-actor' && a.name)
+        .map(a => ({ name: a.name as string, displayName: (a.displayName as string) ?? a.name }));
+
+      // De-duplicate and sort by display name.
+      const unique = Array.from(new Map(users.map(u => [u.name, u])).values());
+      unique.sort((a, b) => a.displayName.localeCompare(b.displayName));
+
+      console.log(`[Jira] Retrieved ${unique.length} developers for project ${projectKey}`);
+      return unique;
+    } catch (error: any) {
+      console.error(`[Jira] Error fetching developers for ${projectKey}:`, error.response?.data || error.message);
+      throw new Error(`Failed to fetch developers for ${projectKey}: ${error.response?.data?.errorMessages?.[0] || error.message}`);
+    }
+  }
+}
+
+/**
+ * Convert a number of hours into a Jira duration string (e.g. 1.5 -> "1h 30m").
+ */
+function toJiraDuration(hours: number): string {
+  const totalMinutes = Math.max(0, Math.round(hours * 60));
+  const h = Math.floor(totalMinutes / 60);
+  const m = totalMinutes % 60;
+  const parts: string[] = [];
+  if (h > 0) parts.push(`${h}h`);
+  if (m > 0) parts.push(`${m}m`);
+  return parts.join(' ') || '0h';
 }
 
 export const jiraService = new JiraService();

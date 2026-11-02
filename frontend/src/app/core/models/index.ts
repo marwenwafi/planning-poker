@@ -56,7 +56,7 @@ export interface VotingRound {
   phase: VotingPhase;
   votes: Record<string, CardValue>;
   votedUserIds: string[];
-  finalEstimate: CardValue | null;
+  finalEstimate: number | null;
 }
 
 export interface PlanningSession {
