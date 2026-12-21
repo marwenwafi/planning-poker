@@ -15,8 +15,8 @@
           }
         </div>
         <h2 class="ticket-summary">{{ issue.summary }}</h2>
-        @if (issue.description) {
-          <p class="ticket-description">{{ issue.description }}</p>
+        @if (formattedIssueDescription; as description) {
+          <p class="ticket-description">{{ description }}</p>
         }
         <a class="jira-link" [href]="issue.url" target="_blank" rel="noopener">
           Open in Jira ↗
@@ -31,6 +31,9 @@
           <div class="participant-vote" [class.voted]="currentRound()?.votedUserIds?.includes(p.userId)">
             <app-avatar [name]="p.displayName" [size]="40" />
             <span class="participant-name">{{ p.displayName }}</span>
+            @if (canKick(p.userId)) {
+              <button class="kick-btn" (click)="kick(p.userId)">Kick</button>
+            }
             @if (currentRound()?.phase === 'revealed') {
               <span class="vote-badge">{{ getParticipantVote(p.userId) ?? '—' }}h</span>
             } @else if (currentRound()?.votedUserIds?.includes(p.userId)) {
@@ -105,6 +108,11 @@
               [disabled]="originalEstimate() === null || originalEstimate()! < 0 || remainingEstimate() === null || remainingEstimate()! < 0 || savingEstimate()"
               (click)="confirmCustom()"
             >{{ savingEstimate() ? 'Saving…' : 'Confirm & Next' }}</button>
+            <button
+              class="btn btn--outline"
+              [disabled]="savingEstimate()"
+              (click)="skipTicket()"
+            >Skip Ticket</button>
             @if (saveError()) {
               <p class="save-error">{{ saveError() }}</p>
             }
@@ -139,11 +147,18 @@
             Reveal Votes
             @if (allVoted()) { · All voted! }
           </button>
+          <button class="btn btn--outline" (click)="skipTicket()">
+            Skip Ticket
+          </button>
         </div>
       } @else if (iHaveVoted()) {
         <p class="voted-hint">Vote submitted. Waiting for others…</p>
       }
     }
+  } @else if (sessionSvc.joinError(); as error) {
+    <div class="connecting">
+      <p>{{ error }}</p>
+    </div>
   } @else {
     <div class="connecting">
       <div class="spinner"></div>

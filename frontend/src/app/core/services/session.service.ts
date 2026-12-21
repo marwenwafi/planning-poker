@@ -1,9 +1,9 @@
-import { Injectable, signal, computed } from '@angular/core';
+import { Injectable, signal, computed, inject } from '@angular/core';
 import { io, Socket } from 'socket.io-client';
 import { environment } from '../../../environments/environment';
+import { AuthService } from './auth.service';
 import {
   PlanningSession,
-  Participant,
   CardValue,
   VotingRound,
 } from '../models';
@@ -12,11 +12,15 @@ export type ConnectionStatus = 'disconnected' | 'connecting' | 'connected';
 
 @Injectable({ providedIn: 'root' })
 export class SessionService {
+  private auth = inject(AuthService);
   private socket: Socket | null = null;
+  private sessionId: string | null = null;
 
   readonly session = signal<PlanningSession | null>(null);
   readonly localUser = signal<{ userId: string; displayName: string } | null>(null);
   readonly connectionStatus = signal<ConnectionStatus>('disconnected');
+  /** Fatal error that stops (re)connecting, e.g. session not found or opened elsewhere. */
+  readonly joinError = signal<string | null>(null);
 
   readonly currentIssue = computed(() => {
     const s = this.session();
@@ -53,22 +57,76 @@ export class SessionService {
     return round.votedUserIds.includes(user.userId);
   });
 
-  connect(sessionId: string, userId: string, displayName: string): void {
-    this.localUser.set({ userId, displayName });
+  connect(sessionId: string, displayName: string): void {
+    // Reuse the existing socket when navigating between pages of the same session.
+    // Opening a second socket from the same tab would show the user twice / kick itself.
+    if (this.socket && this.sessionId === sessionId) return;
+    this.disconnect();
+
+    this.sessionId = sessionId;
+    this.joinError.set(null);
     this.connectionStatus.set('connecting');
 
-    this.socket = io(environment.socketUrl, { transports: ['websocket', 'polling'] });
+    const storedName = sessionStorage.getItem('displayName')?.trim() ?? '';
+    const identity = this.auth.currentUser()?.email?.trim() ?? '';
+    const identityName = identity ? (identity.includes('@') ? identity.split('@')[0] : identity) : '';
+    const resolvedDisplayName = [displayName.trim(), storedName, identityName]
+      .find(name => name && name.toLowerCase() !== 'guest') ?? 'Guest';
 
-    this.socket.on('connect', () => {
-      this.connectionStatus.set('connected');
-      this.socket!.emit('join_session', { sessionId, userId, displayName });
+    const socketUrl = environment.socketUrl?.trim() || undefined;
+    // Default transports: start with HTTP long-polling and upgrade to WebSocket when possible,
+    // so users behind proxies/VPNs that block WebSockets can still connect.
+    const socket = io(socketUrl, {
+      auth: cb => cb({ token: this.auth.getToken() }),
+      // Close the connection immediately when the tab/browser is closed.
+      closeOnBeforeunload: true,
+    });
+    this.socket = socket;
+
+    // Fires on the first connection and after every automatic reconnection.
+    socket.on('connect', () => {
+      socket.emit('join_session', { sessionId, displayName: resolvedDisplayName });
     });
 
-    this.socket.on('disconnect', () => this.connectionStatus.set('disconnected'));
+    socket.on('session_joined', ({ userId, session }: { userId: string; session: PlanningSession }) => {
+      this.localUser.set({ userId, displayName: resolvedDisplayName });
+      this.session.set(session);
+      this.connectionStatus.set('connected');
+    });
 
-    this.socket.on('session_updated', (s: PlanningSession) => this.session.set(s));
+    socket.on('join_error', ({ message }: { message: string }) => this.fail(message));
 
-    this.socket.on('vote_submitted', ({ userId: uid, hasVoted }: { userId: string; hasVoted: boolean }) => {
+    socket.on('duplicate_connection', () =>
+      this.fail('This session is open in another tab or window. Reload this page to use it here.')
+    );
+
+    socket.on('kicked_from_session', ({ message }: { message?: string }) => {
+      this.fail(message || 'You were removed from this session by the host.');
+    });
+
+    socket.on('connect_error', (err) => {
+      console.error('[Socket] Connection error:', err.message);
+      if (socket.active) {
+        // Temporary failure: socket.io retries automatically.
+        this.connectionStatus.set('connecting');
+      } else if (err.message === 'Unauthorized') {
+        // Login expired: back to the login page, then return here.
+        const returnUrl = window.location.pathname;
+        this.disconnect();
+        this.auth.logout(returnUrl);
+      } else {
+        // Rejected by the server: no automatic retry.
+        this.fail(`Unable to connect: ${err.message}`);
+      }
+    });
+
+    socket.on('disconnect', () => {
+      this.connectionStatus.set(socket.active ? 'connecting' : 'disconnected');
+    });
+
+    socket.on('session_updated', (s: PlanningSession) => this.session.set(s));
+
+    socket.on('vote_submitted', ({ userId: uid, hasVoted }: { userId: string; hasVoted: boolean }) => {
       const s = this.session();
       if (!s) return;
       const round = s.currentRound
@@ -88,44 +146,11 @@ export class SessionService {
         ),
       });
     });
+  }
 
-    this.socket.on('participant_joined', (p: Participant) => {
-      const s = this.session();
-      if (!s) return;
-      this.session.set({ ...s, participants: [...s.participants, p] });
-    });
-
-    this.socket.on('participant_left', ({ userId: uid }: { userId: string }) => {
-      const s = this.session();
-      if (!s) return;
-      this.session.set({
-        ...s,
-        participants: s.participants.map(p =>
-          p.userId === uid ? { ...p, isConnected: false } : p
-        ),
-      });
-    });
-
-    this.socket.on('participant_reconnected', ({ userId: uid }: { userId: string }) => {
-      const s = this.session();
-      if (!s) return;
-      this.session.set({
-        ...s,
-        participants: s.participants.map(p =>
-          p.userId === uid ? { ...p, isConnected: true } : p
-        ),
-      });
-    });
-
-    this.socket.on('host_transferred', ({ newHostUserId }: { newHostUserId: string }) => {
-      const s = this.session();
-      if (!s) return;
-      this.session.set({
-        ...s,
-        hostUserId: newHostUserId,
-        participants: s.participants.map(p => ({ ...p, isHost: p.userId === newHostUserId })),
-      });
-    });
+  private fail(message: string): void {
+    this.disconnect();
+    this.joinError.set(message);
   }
 
   startSession(sessionId: string): void {
@@ -133,9 +158,7 @@ export class SessionService {
   }
 
   submitVote(sessionId: string, value: CardValue): void {
-    const user = this.localUser();
-    if (!user) return;
-    this.socket?.emit('submit_vote', { sessionId, userId: user.userId, value });
+    this.socket?.emit('submit_vote', { sessionId, value });
   }
 
   revealVotes(sessionId: string): void {
@@ -150,13 +173,23 @@ export class SessionService {
     this.socket?.emit('next_issue', { sessionId, finalEstimate });
   }
 
+  skipIssue(sessionId: string): void {
+    this.socket?.emit('skip_issue', { sessionId });
+  }
+
   endSession(sessionId: string): void {
     this.socket?.emit('end_session', { sessionId });
   }
 
+  kickParticipant(sessionId: string, targetUserId: string): void {
+    this.socket?.emit('kick_participant', { sessionId, targetUserId });
+  }
+
   disconnect(): void {
+    this.socket?.removeAllListeners();
     this.socket?.disconnect();
     this.socket = null;
+    this.sessionId = null;
     this.session.set(null);
     this.connectionStatus.set('disconnected');
   }

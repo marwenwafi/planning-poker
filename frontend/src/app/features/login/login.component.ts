@@ -14,16 +14,16 @@ import { AuthService } from '../../core/services/auth.service';
         <h1>Planning Poker</h1>
         <p class="subtitle">Login with your Jira credentials</p>
 
-        <!-- Basic auth: username/email + password/token -->
+        <!-- Basic auth: username + password/token -->
         <form *ngIf="auth.authType() === 'basic'" (ngSubmit)="onLogin()">
           <div class="form-group">
-            <label for="email">Username or Email:</label>
+            <label for="username">Username:</label>
             <input
-              id="email"
+              id="username"
               type="text"
-              [(ngModel)]="email"
-              [name]="'email'"
-              placeholder="your.username or your-email@company.com"
+              [(ngModel)]="username"
+              [name]="'username'"
+              placeholder="your username"
               [disabled]="auth.loading()"
               required
             />
@@ -50,7 +50,7 @@ import { AuthService } from '../../core/services/auth.service';
 
           <button
             type="submit"
-            [disabled]="!email || !apiToken || auth.loading()"
+            [disabled]="!username || !apiToken || auth.loading()"
             class="btn-login"
           >
             {{ auth.loading() ? 'Logging in...' : 'Login' }}
@@ -91,7 +91,7 @@ import { AuthService } from '../../core/services/auth.service';
         <div class="info-box">
           <h3>How it works:</h3>
           <ol>
-            <li *ngIf="auth.authType() === 'basic'">Enter your Jira username/email and password/token</li>
+            <li *ngIf="auth.authType() === 'basic'">Enter your Jira username and password/token</li>
             <li *ngIf="auth.authType() === 'pat'">Enter your Jira personal access token</li>
             <li>Your credentials are validated against Jira</li>
             <li>You'll receive a secure authentication token</li>
@@ -245,7 +245,7 @@ export class LoginComponent implements OnInit {
   auth = inject(AuthService);
   private route = inject(ActivatedRoute);
 
-  email = '';
+  username = '';
   apiToken = '';
   personalAccessToken = '';
   private redirectTo = '/setup';
@@ -268,10 +268,10 @@ export class LoginComponent implements OnInit {
       return;
     }
 
-    if (!this.email || !this.apiToken) {
+    if (!this.username || !this.apiToken) {
       return;
     }
 
-    await this.auth.login(this.email, this.apiToken, this.redirectTo);
+    await this.auth.login(this.username, this.apiToken, this.redirectTo);
   }
 }

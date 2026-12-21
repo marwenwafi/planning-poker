@@ -75,8 +75,6 @@ export class JiraService {
   }
 
   async createSession(payload: {
-    hostUserId: string;
-    hostDisplayName: string;
     jiraProjectKey: string;
     sprintId: number;
     sprintName: string;

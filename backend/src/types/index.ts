@@ -81,13 +81,11 @@ export interface PlanningSession {
 
 export interface JoinSessionPayload {
   sessionId: string;
-  userId: string;
   displayName: string;
 }
 
 export interface SubmitVotePayload {
   sessionId: string;
-  userId: string;
   value: CardValue;
 }
 
@@ -107,4 +105,13 @@ export interface NextIssuePayload {
 
 export interface EndSessionPayload {
   sessionId: string;
+}
+
+export interface SkipIssuePayload {
+  sessionId: string;
+}
+
+export interface KickParticipantPayload {
+  sessionId: string;
+  targetUserId: string;
 }

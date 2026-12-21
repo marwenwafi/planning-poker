@@ -21,19 +21,17 @@ export class LobbyComponent implements OnInit, OnDestroy {
   copied = signal(false);
 
   readonly session = this.sessionSvc.session;
+  readonly localUser = this.sessionSvc.localUser;
   readonly isHost = this.sessionSvc.isHost;
   readonly connectionStatus = this.sessionSvc.connectionStatus;
 
   ngOnInit() {
     this.sessionId = this.route.snapshot.params['id'];
-    const userId = sessionStorage.getItem('userId') ?? '';
     const displayName = sessionStorage.getItem('displayName') ?? 'Guest';
 
     this.shareUrl.set(`${window.location.origin}/session/${this.sessionId}/join`);
-    this.sessionSvc.connect(this.sessionId, userId, displayName);
-
-    // Navigate to voting when session becomes active
-    this.sessionSvc.session;  // subscribe via effect elsewhere — handled by template check
+    // No-op if this tab is already connected to the session (e.g. coming from /join).
+    this.sessionSvc.connect(this.sessionId, displayName);
   }
 
   ngOnDestroy() {
@@ -54,6 +52,17 @@ export class LobbyComponent implements OnInit, OnDestroy {
   startVoting() {
     this.sessionSvc.startSession(this.sessionId);
     this.router.navigate(['/session', this.sessionId, 'vote']);
+  }
+
+  canKick(userId: string): boolean {
+    const me = this.localUser();
+    if (!this.isHost() || !me) return false;
+    return userId !== me.userId;
+  }
+
+  kick(userId: string) {
+    if (!this.canKick(userId)) return;
+    this.sessionSvc.kickParticipant(this.sessionId, userId);
   }
 
   joinAsGuest() {

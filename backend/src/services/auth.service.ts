@@ -64,8 +64,12 @@ class AuthService {
    * /rest/api/2 and users authenticate with Basic auth (username + password
    * or username + personal access token). Internal/self-signed certificates
    * are tolerated when JIRA_ALLOW_INSECURE_TLS=true.
+   *
+   * Returns the canonical username as stored in Jira (Jira usernames are
+   * case-insensitive, so "wafi.marwen" and "Wafi.Marwen" are the same account),
+   * or null if the credentials are invalid.
    */
-  async validateCredentials(email: string, apiToken: string): Promise<boolean> {
+  async validateCredentials(email: string, apiToken: string): Promise<string | null> {
     try {
       const auth = Buffer.from(`${email}:${apiToken}`).toString('base64');
 
@@ -83,11 +87,15 @@ class AuthService {
         }
       );
 
-      // If we get a 200 response, credentials are valid
-      return response.status === 200;
+      if (response.status !== 200) return null;
+      const data = response.data ?? {};
+      return data.name || data.emailAddress || email;
     } catch (error: any) {
-      console.error('[Auth] Credential validation failed:', error.response?.status);
-      return false;
+      const status = error.response?.status;
+      const code = error.code;
+      const message = error.message;
+      console.error('[Auth] Credential validation failed:', status ?? code ?? message);
+      return null;
     }
   }
 

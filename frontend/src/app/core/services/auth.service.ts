@@ -124,12 +124,16 @@ export class AuthService {
   /**
    * Logout
    */
-  logout(): void {
+  logout(returnUrl?: string): void {
     this.clearToken();
     this.currentUser.set(null);
     this.isAuthenticated.set(false);
     this.error.set(null);
-    this.router.navigate(['/login']);
+    const queryParams =
+      returnUrl && returnUrl.startsWith('/') && !returnUrl.startsWith('/login')
+        ? { returnUrl }
+        : undefined;
+    this.router.navigate(['/login'], { queryParams });
     console.log('[Auth] Logged out');
   }
 
@@ -165,20 +169,32 @@ export class AuthService {
    * Get stored token
    */
   getToken(): string | null {
-    return localStorage.getItem(this.tokenKey);
+    const token = sessionStorage.getItem(this.tokenKey);
+    if (token) return token;
+
+    // Migrate an existing token from versions that shared it across tabs.
+    const legacyToken = localStorage.getItem(this.tokenKey);
+    if (legacyToken) {
+      sessionStorage.setItem(this.tokenKey, legacyToken);
+      localStorage.removeItem(this.tokenKey);
+    }
+    return legacyToken;
   }
 
   /**
    * Store token
    */
   private storeToken(token: string): void {
-    localStorage.setItem(this.tokenKey, token);
+    sessionStorage.setItem(this.tokenKey, token);
+    // Remove tokens from older app versions that used shared cross-tab storage.
+    localStorage.removeItem(this.tokenKey);
   }
 
   /**
    * Clear token
    */
   private clearToken(): void {
+    sessionStorage.removeItem(this.tokenKey);
     localStorage.removeItem(this.tokenKey);
   }
 }

@@ -75,6 +75,7 @@
   font-size: 0.9rem;
   margin: 0;
   line-height: 1.5;
+  white-space: pre-line;
   max-height: 4.5em;
   overflow: hidden;
 }
@@ -112,6 +113,20 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.kick-btn {
+  border: 1px solid #ef9a9a;
+  background: #ffebee;
+  color: #b71c1c;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  padding: 0.1rem 0.45rem;
+  cursor: pointer;
+}
+
+.kick-btn:hover {
+  background: #ffcdd2;
 }
 
 .vote-badge {

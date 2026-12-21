@@ -11,10 +11,15 @@ import { AuthService } from '../../core/services/auth.service';
   template: `
     <div class="join-page">
       <div class="join-card">
-        <div class="spinner"></div>
-        <h2>Joining session...</h2>
-        <p *ngIf="sessionSvc.connectionStatus() !== 'connected'">Connecting to host...</p>
-        <p *ngIf="sessionSvc.connectionStatus() === 'connected'">Connected. Redirecting...</p>
+        @if (sessionSvc.joinError(); as error) {
+          <h2>Unable to join</h2>
+          <p>{{ error }}</p>
+        } @else {
+          <div class="spinner"></div>
+          <h2>Joining session...</h2>
+          <p *ngIf="sessionSvc.connectionStatus() !== 'connected'">Connecting to host...</p>
+          <p *ngIf="sessionSvc.connectionStatus() === 'connected'">Connected. Redirecting...</p>
+        }
       </div>
     </div>
   `,
@@ -92,16 +97,23 @@ export class JoinComponent implements OnInit {
   ngOnInit(): void {
     this.sessionId = this.route.snapshot.params['id'];
 
-    const userId = sessionStorage.getItem('userId') ?? crypto.randomUUID();
-    const email = this.auth.currentUser()?.email ?? '';
-    const fallbackName = email.includes('@') ? email.split('@')[0] : 'Guest';
-    const displayName = sessionStorage.getItem('displayName') ?? fallbackName;
+    const identity = this.auth.currentUser()?.email?.trim() ?? '';
+    const storedDisplayName = sessionStorage.getItem('displayName')?.trim() ?? '';
+    const fallbackName = this.deriveDisplayName(identity);
+    const displayName =
+      storedDisplayName && storedDisplayName.toLowerCase() !== 'guest'
+        ? storedDisplayName
+        : fallbackName;
 
-    sessionStorage.setItem('userId', userId);
     sessionStorage.setItem('displayName', displayName);
 
-    if (this.sessionSvc.connectionStatus() === 'disconnected') {
-      this.sessionSvc.connect(this.sessionId, userId, displayName);
+    this.sessionSvc.connect(this.sessionId, displayName);
+  }
+
+  private deriveDisplayName(identity: string): string {
+    if (identity) {
+      return identity.includes('@') ? identity.split('@')[0] : identity;
     }
+    return 'Guest';
   }
 }

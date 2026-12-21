@@ -1,21 +1,30 @@
 import { Router, Request, Response } from 'express';
 import { sessionStore } from '../services/session.store.js';
 import { jiraService } from '../services/jira.service.js';
+import { jiraCredentialsStore } from '../services/jira-credentials.store.js';
+import { sendJiraError } from './jira.routes.js';
 
 export const sessionRouter = Router();
 
 sessionRouter.post('/', async (req: Request, res: Response) => {
-  const { hostUserId, hostDisplayName, hostSocketId, jiraProjectKey, sprintId, sprintName } = req.body;
-  if (!hostUserId || !hostDisplayName || !jiraProjectKey || !sprintId) {
+  const { jiraProjectKey, sprintId, sprintName } = req.body;
+  const credentials = req.userEmail ? jiraCredentialsStore.get(req.userEmail) : undefined;
+  if (!credentials) {
+    res.status(401).json({
+      error: 'JiraUnauthorized',
+      message: 'Jira credentials are no longer available. Please sign in again.',
+    });
+    return;
+  }
+  if (!jiraProjectKey || !sprintId) {
     res.status(400).json({ error: 'Missing required fields' });
     return;
   }
   try {
-    const issues = await jiraService.getIssues(sprintId);
+    const issues = await jiraService.getIssues(sprintId, credentials);
     const session = sessionStore.create({
-      hostUserId,
-      hostDisplayName,
-      hostSocketId: hostSocketId ?? '',
+      // Host is the authenticated user; they are added as a participant when their socket joins.
+      hostUserId: req.userEmail!.trim().toLowerCase(),
       jiraProjectKey,
       sprintId,
       sprintName: sprintName ?? `Sprint ${sprintId}`,
@@ -23,7 +32,7 @@ sessionRouter.post('/', async (req: Request, res: Response) => {
     });
     res.status(201).json(session);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    sendJiraError(res, err);
   }
 });
 

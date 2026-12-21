@@ -5,7 +5,6 @@ import { Router } from '@angular/router';
 import { JiraService } from '../../core/services/jira.service';
 import { AuthService } from '../../core/services/auth.service';
 import { environment } from '../../../environments/environment';
-import { v4 as uuidv4 } from 'uuid';
 
 @Component({
   selector: 'app-setup',
@@ -72,15 +71,11 @@ export class SetupComponent implements OnInit {
     if (!this.canStart()) return;
     this.creating.set(true);
     try {
-      const userId = this.getOrCreateUserId();
       const result = await this.jira.createSession({
-        hostUserId: userId,
-        hostDisplayName: this.displayName.trim(),
         jiraProjectKey: this.selectedProjectKey,
         sprintId: this.selectedSprintId!,
         sprintName: this.selectedSprintName,
       });
-      sessionStorage.setItem('userId', userId);
       sessionStorage.setItem('displayName', this.displayName.trim());
       await this.router.navigate(['/session', result.id, 'lobby']);
     } catch {
@@ -92,9 +87,5 @@ export class SetupComponent implements OnInit {
 
   logout() {
     this.auth.logout();
-  }
-
-  private getOrCreateUserId(): string {
-    return sessionStorage.getItem('userId') ?? uuidv4();
   }
 }

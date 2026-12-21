@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { authService } from '../services/auth.service.js';
-import { config, setRuntimeJiraBasicCredentials } from '../config.js';
+import { config } from '../config.js';
+import { jiraCredentialsStore } from '../services/jira-credentials.store.js';
 
 export const authRouter = Router();
 
@@ -38,6 +39,10 @@ authRouter.post('/login', async (req: Request, res: Response) => {
       }
 
       const token = authService.generateToken(user.email);
+      jiraCredentialsStore.set(user.email, {
+        authType: 'pat',
+        secret: personalAccessToken,
+      });
       console.log(`[Auth] Login successful for ${user.email}`);
       res.status(200).json({
         token,
@@ -75,9 +80,10 @@ authRouter.post('/login', async (req: Request, res: Response) => {
     console.log(`[Auth] Login attempt for ${email}`);
 
     // Validate credentials against Jira
-    const isValid = await authService.validateCredentials(email, apiToken);
+    // Returns the canonical Jira username, regardless of how the user typed it
+    const username = await authService.validateCredentials(email, apiToken);
     
-    if (!isValid) {
+    if (!username) {
       console.log(`[Auth] Invalid credentials for ${email}`);
       res.status(401).json({ 
         error: 'Invalid credentials',
@@ -87,15 +93,20 @@ authRouter.post('/login', async (req: Request, res: Response) => {
     }
 
     // Generate JWT token
-    const token = authService.generateToken(email);
+    const token = authService.generateToken(username);
 
-    // In basic mode, use these credentials for subsequent Jira API calls.
-    setRuntimeJiraBasicCredentials(email, apiToken);
+    // Keep credentials scoped to this Jira identity; concurrent logins must
+    // never overwrite the Jira account used by another user's API requests.
+    jiraCredentialsStore.set(username, {
+      authType: 'basic',
+      username,
+      secret: apiToken,
+    });
     
-    console.log(`[Auth] Login successful for ${email}`);
+    console.log(`[Auth] Login successful for ${username}`);
     res.status(200).json({ 
       token,
-      user: { email },
+      user: { email: username },
       expiresIn: '7d',
       message: 'Login successful'
     });

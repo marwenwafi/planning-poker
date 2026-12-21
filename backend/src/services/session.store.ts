@@ -3,8 +3,6 @@ import { PlanningSession, JiraIssue, VotingRound } from '../types/index.js';
 
 interface CreateSessionDTO {
   hostUserId: string;
-  hostDisplayName: string;
-  hostSocketId: string;
   jiraProjectKey: string;
   sprintId: number;
   sprintName: string;
@@ -26,17 +24,7 @@ class SessionStore {
       currentIssueIndex: -1,
       currentRound: null,
       completedRounds: [],
-      participants: [
-        {
-          socketId: dto.hostSocketId,
-          userId: dto.hostUserId,
-          displayName: dto.hostDisplayName,
-          isHost: true,
-          hasVoted: false,
-          vote: null,
-          isConnected: true,
-        },
-      ],
+      participants: [],
       status: 'lobby',
       createdAt: new Date().toISOString(),
       hostUserId: dto.hostUserId,
@@ -145,7 +133,7 @@ class SessionStore {
     });
   }
 
-  completeRound(sessionId: string, finalEstimate: number): PlanningSession | undefined {
+  completeRound(sessionId: string, finalEstimate: number | null): PlanningSession | undefined {
     const session = this.sessions.get(sessionId);
     if (!session || !session.currentRound) return undefined;
 
@@ -161,6 +149,30 @@ class SessionStore {
       completedRounds: [...session.completedRounds, completedRound],
       currentRound: null,
       status: isLast ? 'completed' : 'active',
+    });
+  }
+
+  /**
+   * Remove a participant entirely. Their pending (unrevealed) vote is discarded
+   * so it does not count towards "all voted" or the suggested estimate.
+   */
+  removeParticipant(sessionId: string, userId: string): PlanningSession | undefined {
+    const session = this.sessions.get(sessionId);
+    if (!session) return undefined;
+
+    let round = session.currentRound;
+    if (round && round.phase === 'voting') {
+      const { [userId]: _removed, ...votes } = round.votes;
+      round = {
+        ...round,
+        votes,
+        votedUserIds: round.votedUserIds.filter(id => id !== userId),
+      };
+    }
+
+    return this.update(sessionId, {
+      currentRound: round,
+      participants: session.participants.filter(p => p.userId !== userId),
     });
   }
 

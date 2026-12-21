@@ -22,6 +22,9 @@
               <app-avatar [name]="p.displayName" />
               <span class="participant-name">{{ p.displayName }}</span>
               @if (p.isHost) { <span class="badge">host</span> }
+              @if (canKick(p.userId)) {
+                <button class="btn btn--danger btn--small" (click)="kick(p.userId)">Kick</button>
+              }
             </li>
           }
         </ul>
@@ -44,6 +47,10 @@
           <p>Waiting for the host to start the session…</p>
         </div>
       }
+    } @else if (sessionSvc.joinError(); as error) {
+      <div class="connecting">
+        <p>{{ error }}</p>
+      </div>
     } @else {
       <div class="connecting">
         <div class="spinner"></div>

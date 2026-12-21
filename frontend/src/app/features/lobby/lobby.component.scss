@@ -112,3 +112,19 @@
   padding: 0.85rem 1.5rem;
   font-size: 1.1rem;
 }
+
+.btn--small {
+  padding: 0.25rem 0.55rem;
+  font-size: 0.75rem;
+  line-height: 1.2;
+}
+
+.btn--danger {
+  border: 1px solid #ef9a9a;
+  color: #b71c1c;
+  background: #ffebee;
+}
+
+.btn--danger:hover {
+  background: #ffcdd2;
+}

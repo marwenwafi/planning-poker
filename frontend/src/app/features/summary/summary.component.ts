@@ -28,10 +28,8 @@ export class SummaryComponent implements OnInit {
 
   ngOnInit() {
     const sessionId = this.route.snapshot.params['id'];
-    if (!this.session() && this.sessionSvc.connectionStatus() === 'disconnected') {
-      const userId = sessionStorage.getItem('userId') ?? '';
-      const displayName = sessionStorage.getItem('displayName') ?? 'Guest';
-      this.sessionSvc.connect(sessionId, userId, displayName);
+    if (!this.session()) {
+      this.sessionSvc.connect(sessionId, sessionStorage.getItem('displayName') ?? 'Guest');
     }
   }
 

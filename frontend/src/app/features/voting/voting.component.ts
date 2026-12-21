@@ -25,6 +25,7 @@ export class VotingComponent implements OnInit, OnDestroy {
   sessionId = '';
 
   readonly session = this.sessionSvc.session;
+  readonly localUser = this.sessionSvc.localUser;
   readonly currentIssue = this.sessionSvc.currentIssue;
   readonly currentRound = this.sessionSvc.currentRound;
   readonly myVote = this.sessionSvc.myVote;
@@ -41,6 +42,7 @@ export class VotingComponent implements OnInit, OnDestroy {
   remainingEstimate = signal<number | null>(null);
 
   developers = signal<{ name: string; displayName: string }[]>([]);
+  private developersLoaded = signal(false);
   selectedAssignee = signal<string>('');
   savingEstimate = signal(false);
   saveError = signal<string | null>(null);
@@ -51,6 +53,22 @@ export class VotingComponent implements OnInit, OnDestroy {
       if (s?.status === 'completed') {
         this.router.navigate(['/session', this.sessionId, 'summary']);
       }
+    });
+
+    // The developers list is only needed by the host for assigning tickets.
+    effect(() => {
+      if (!this.isHost() || this.developersLoaded()) {
+        return;
+      }
+
+      this.developersLoaded.set(true);
+      this.jira
+        .getDevelopers(environment.jiraProjectKey)
+        .then(devs => this.developers.set(devs))
+        .catch(() => {
+          // Keep the session usable when Jira role APIs are restricted.
+          this.developers.set([]);
+        });
     });
 
     // Default the estimates to the suggested value whenever votes are revealed.
@@ -73,16 +91,8 @@ export class VotingComponent implements OnInit, OnDestroy {
   ngOnInit() {
     this.sessionId = this.route.snapshot.params['id'];
     this.shareUrl.set(`${window.location.origin}/session/${this.sessionId}/join`);
-    this.jira
-      .getDevelopers(environment.jiraProjectKey)
-      .then(devs => this.developers.set(devs))
-      .catch(() => {});
-    // Reconnect if navigated directly (e.g. page refresh)
-    if (!this.sessionSvc.connectionStatus() || this.sessionSvc.connectionStatus() === 'disconnected') {
-      const userId = sessionStorage.getItem('userId') ?? '';
-      const displayName = sessionStorage.getItem('displayName') ?? 'Guest';
-      this.sessionSvc.connect(this.sessionId, userId, displayName);
-    }
+    // Reconnect if navigated directly (e.g. page refresh); no-op if already connected.
+    this.sessionSvc.connect(this.sessionId, sessionStorage.getItem('displayName') ?? 'Guest');
     this.sessionSvc.onSessionCompleted(() => {
       this.router.navigate(['/session', this.sessionId, 'summary']);
     });
@@ -109,6 +119,11 @@ export class VotingComponent implements OnInit, OnDestroy {
     this.sessionSvc.nextIssue(this.sessionId, estimate);
   }
 
+  skipTicket() {
+    this.selectedEstimate.set(null);
+    this.sessionSvc.skipIssue(this.sessionId);
+  }
+
   async confirmCustom() {
     const original = this.originalEstimate();
     const remaining = this.remainingEstimate();
@@ -133,10 +148,43 @@ export class VotingComponent implements OnInit, OnDestroy {
   }
 
   copyLink() {
-    navigator.clipboard.writeText(this.shareUrl()).then(() => {
+    this.copyToClipboard(this.shareUrl()).then(copied => {
+      if (!copied) return;
       this.copied.set(true);
       setTimeout(() => this.copied.set(false), 2000);
     });
+  }
+
+  private async copyToClipboard(text: string): Promise<boolean> {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+        // Fall back to the legacy approach when clipboard permissions are denied.
+      }
+    }
+
+    if (typeof document === 'undefined') return false;
+
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.left = '-9999px';
+    textarea.style.top = '0';
+    document.body.appendChild(textarea);
+    textarea.focus();
+    textarea.select();
+
+    let copied = false;
+    try {
+      copied = document.execCommand('copy');
+    } finally {
+      document.body.removeChild(textarea);
+    }
+
+    return copied;
   }
 
   get ticketProgress(): string {
@@ -163,7 +211,37 @@ export class VotingComponent implements OnInit, OnDestroy {
     );
   }
 
+  get formattedIssueDescription(): string {
+    const description = this.currentIssue()?.description;
+    if (!description) return '';
+
+    const lines = description.split(/\r?\n/);
+    const formattedLines = lines.map(line => {
+      const trimmed = line.trim();
+      if (!trimmed) return '';
+
+      return trimmed
+        .replace(/^h[1-6]\.\s*/i, '')
+        .replace(/^\*\s+/, '• ')
+        .replace(/^-\s+/, '• ')
+        .replace(/^#\s+/, '');
+    });
+
+    return formattedLines.join('\n').trim();
+  }
+
   getParticipantVote(userId: string): CardValue | null {
     return this.currentRound()?.votes[userId] ?? null;
+  }
+
+  canKick(userId: string): boolean {
+    const me = this.localUser();
+    if (!this.isHost() || !me) return false;
+    return userId !== me.userId;
+  }
+
+  kick(userId: string): void {
+    if (!this.canKick(userId)) return;
+    this.sessionSvc.kickParticipant(this.sessionId, userId);
   }
 }

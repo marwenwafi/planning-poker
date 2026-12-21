@@ -1,0 +1,34 @@
+services:
+  backend:
+    image: shared-docker-dev.dev-repo-01.ads.local/xms40/program-manager/planning-poker-api:0.8
+    restart: unless-stopped
+    environment:
+      PORT: 3000
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:8080}
+      JIRA_BASE_URL: ${JIRA_BASE_URL}
+      JIRA_API_VERSION: ${JIRA_API_VERSION:-2}
+      JIRA_AUTH_TYPE: ${JIRA_AUTH_TYPE:-basic}
+      JIRA_EMAIL: ${JIRA_EMAIL:-}
+      JIRA_API_TOKEN: ${JIRA_API_TOKEN:-}
+      JIRA_PERSONAL_ACCESS_TOKEN: ${JIRA_PERSONAL_ACCESS_TOKEN:-}
+      JIRA_ALLOW_INSECURE_TLS: ${JIRA_ALLOW_INSECURE_TLS:-false}
+      JIRA_STORY_POINTS_FIELD_ID: ${JIRA_STORY_POINTS_FIELD_ID:-customfield_10016}
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    container_name: planning-poker-backend
+
+  frontend:
+    image: shared-docker-dev.dev-repo-01.ads.local/xms40/program-manager/planning-poker-ui:1.0
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-5000}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    container_name: planning-poker-frontend
+
